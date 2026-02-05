@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calcolatore Turni</title>
+  <meta name="description" content="Calcola i tuoi turni di lavoro: 6 lavoro + 1 smonto + 1 riposo">
+  <meta name="theme-color" content="#4f46e5">
+  <link rel="manifest" href="data:application/json,{&quot;name&quot;:&quot;Calcolatore Turni&quot;,&quot;short_name&quot;:&quot;Turni&quot;,&quot;start_url&quot;:&quot;.&quot;,&quot;display&quot;:&quot;standalone&quot;,&quot;theme_color&quot;:&quot;#4f46e5&quot;,&quot;background_color&quot;:&quot;#1e293b&quot;}">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fadeIn { animation: fadeIn 0.3s ease-out; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+    const dayNames = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
+    const dayNamesShort = ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'];
+    const monthNames = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
+
+    let state = {
+      startDate: localStorage.getItem('shiftCalcStartDate') || '',
+      checkDate: '',
+      result: null,
+      showCalendar: false,
+      currentMonth: new Date(),
+      darkMode: localStorage.getItem('shiftCalcDarkMode') === 'true'
+    };
+
+    const formatDate = (date) => `${dayNames[date.getDay()]} ${date.getDate()} ${monthNames[date.getMonth()]} ${date.getFullYear()}`;
+    const formatDateShort = (date) => `${date.getDate()} ${monthNames[date.getMonth()].slice(0, 3)}`;
+
+    const getShiftType = (dayInCycle) => {
+      if (dayInCycle < 6) return 'lavoro';
+      if (dayInCycle === 6) return 'smonto';
+      return 'riposo';
+    };
+
+    const getDayInCycle = (date) => {
+      if (!state.startDate) return null;
+      const start = new Date(state.startDate); start.setHours(0,0,0,0);
+      const checkD = new Date(date); checkD.setHours(0,0,0,0);
+      const diffDays = Math.floor((checkD - start) / (1000*60*60*24));
+      return diffDays < 0 ? null : diffDays % 8;
+    };
+
+    const getShiftForDate = (date) => { const d = getDayInCycle(date); return d === null ? null : getShiftType(d); };
+
+    const isToday = (date) => {
+      const t = new Date();
+      return date.getDate() === t.getDate() && date.getMonth() === t.getMonth() && date.getFullYear() === t.getFullYear();
+    };
+
+    const getNextRests = (count = 4) => {
+      if (!state.startDate) return [];
+      const rests = []; let d = new Date(); d.setHours(0,0,0,0);
+      while (rests.length < count) {
+        if (getShiftForDate(d) === 'riposo') rests.push(new Date(d));
+        d.setDate(d.getDate() + 1);
+        if (rests.length === 0 && d - new Date() > 30*24*60*60*1000) break;
+      }
+      return rests;
+    };
+
+    const getDaysInMonth = (date) => {
+      const y = date.getFullYear(), m = date.getMonth();
+      let startDay = new Date(y, m, 1).getDay() - 1; if (startDay === -1) startDay = 6;
+      const days = []; for (let i = 0; i < startDay; i++) days.push(null);
+      for (let i = 1; i <= new Date(y, m + 1, 0).getDate(); i++) days.push(new Date(y, m, i));
+      return days;
+    };
+
+    const calculate = () => {
+      if (!state.startDate || !state.checkDate) return;
+      const start = new Date(state.startDate), check = new Date(state.checkDate);
+      start.setHours(0,0,0,0); check.setHours(0,0,0,0);
+      const diffDays = Math.floor((check - start) / (1000*60*60*24));
+      if (diffDays < 0) { state.result = { error: 'La data deve essere successiva all\'inizio ciclo' }; render(); return; }
+      const dayInCycle = diffDays % 8, status = getShiftType(dayInCycle);
+      const workDay = dayInCycle < 6 ? dayInCycle + 1 : null;
+      let nextRestDate = null, daysUntilRest = null;
+      if (status === 'lavoro') { daysUntilRest = 7 - dayInCycle; nextRestDate = new Date(check); nextRestDate.setDate(nextRestDate.getDate() + daysUntilRest); }
+      state.result = { status, workDay, nextRestDate, daysUntilRest, checkDate: check };
+      render();
+    };
+
+    const theme = () => state.darkMode ? {
+      bg: 'bg-slate-900', card: 'bg-slate-800', text: 'text-gray-200', textMuted: 'text-gray-400',
+      input: 'bg-slate-700 border-slate-600 text-white', btnSec: 'bg-slate-700 text-gray-200 hover:bg-slate-600', legend: 'bg-slate-700/50',
+      amber: 'bg-amber-600', blue: 'bg-blue-600', green: 'bg-green-600',
+      statusLavoro: 'bg-amber-900/50 border-amber-500 text-amber-200', statusSmonto: 'bg-blue-900/50 border-blue-500 text-blue-200', statusRiposo: 'bg-green-900/50 border-green-500 text-green-200',
+      ring: 'ring-purple-400 ring-offset-slate-800', restBox: 'bg-green-900/30 text-green-300'
+    } : {
+      bg: 'bg-gradient-to-br from-slate-900 to-slate-800', card: 'bg-white', text: 'text-gray-700', textMuted: 'text-gray-500',
+      input: 'bg-white border-gray-200 text-gray-900', btnSec: 'bg-gray-100 text-gray-700 hover:bg-gray-200', legend: 'bg-gray-50',
+      amber: 'bg-amber-400', blue: 'bg-blue-400', green: 'bg-green-400',
+      statusLavoro: 'bg-amber-100 border-amber-400 text-amber-800', statusSmonto: 'bg-blue-100 border-blue-400 text-blue-800', statusRiposo: 'bg-green-100 border-green-400 text-green-800',
+      ring: 'ring-purple-500 ring-offset-white', restBox: 'bg-green-100 text-green-800'
+    };
+
+    const getShiftColor = (shift, today) => {
+      const t = theme();
+      const colors = { lavoro: t.amber + (state.darkMode ? ' text-amber-100' : ' text-amber-900'), smonto: t.blue + (state.darkMode ? ' text-blue-100' : ' text-blue-900'), riposo: t.green + (state.darkMode ? ' text-green-100' : ' text-green-900') };
+      const base = colors[shift] || (state.darkMode ? 'bg-slate-700 text-slate-500' : 'bg-gray-100 text-gray-400');
+      return base + (today ? ` ring-4 ring-offset-2 ${t.ring}` : '');
+    };
+
+    const getStatusColor = (s) => { const t = theme(); return { lavoro: t.statusLavoro, smonto: t.statusSmonto, riposo: t.statusRiposo }[s] || ''; };
+    const getEmoji = (s) => ({ lavoro: '👷', smonto: '🌅', riposo: '🏖️' }[s] || '');
+
+    const render = () => {
+      const t = theme();
+      const nextRests = getNextRests(4);
+
+      if (state.showCalendar) {
+        const days = getDaysInMonth(state.currentMonth);
+        document.getElementById('app').innerHTML = `
+          <div class="min-h-screen ${t.bg} p-4 flex items-center justify-center transition-colors duration-300">
+            <div class="w-full max-w-lg relative">
+              <button onclick="toggleTheme()" class="absolute top-4 right-4 p-2 rounded-full transition-all ${state.darkMode ? 'bg-slate-700 text-yellow-400' : 'bg-white/20 text-white'}">${state.darkMode ? '☀️' : '🌙'}</button>
+              <div class="${t.card} rounded-2xl shadow-2xl overflow-hidden">
+                <div class="bg-gradient-to-r from-indigo-600 to-purple-600 p-4">
+                  <div class="flex items-center justify-between">
+                    <button onclick="switchView(false)" class="text-white hover:bg-white/20 px-3 py-1 rounded-lg text-sm">← Indietro</button>
+                    <h1 class="text-xl font-bold text-white">Calendario Turni</h1>
+                    <div class="w-20"></div>
+                  </div>
+                </div>
+                <div class="p-4">
+                  ${!state.startDate ? '<div class="mb-4 p-3 bg-yellow-100 border border-yellow-300 rounded-lg text-yellow-800 text-sm text-center">⚠️ Imposta prima la data di inizio ciclo</div>' : ''}
+                  <div class="flex items-center justify-between mb-4">
+                    <button onclick="changeMonth(-1)" class="p-2 rounded-lg text-xl ${t.btnSec}">◀</button>
+                    <h2 class="text-lg font-bold ${t.text}">${monthNames[state.currentMonth.getMonth()]} ${state.currentMonth.getFullYear()}</h2>
+                    <button onclick="changeMonth(1)" class="p-2 rounded-lg text-xl ${t.btnSec}">▶</button>
+                  </div>
+                  <div class="grid grid-cols-7 gap-1 mb-2">${dayNamesShort.map(d => `<div class="text-center text-xs font-semibold ${t.textMuted} py-1">${d}</div>`).join('')}</div>
+                  <div class="grid grid-cols-7 gap-1">${days.map((d, i) => d ? `<div class="aspect-square flex items-center justify-center rounded-lg text-sm font-semibold transition-all ${getShiftColor(getShiftForDate(d), isToday(d))}">${d.getDate()}</div>` : `<div class="aspect-square"></div>`).join('')}</div>
+                  <div class="flex justify-center gap-4 mt-4 pt-4 border-t ${state.darkMode ? 'border-slate-700' : 'border-gray-200'}">
+                    <div class="flex items-center gap-1"><span class="w-4 h-4 ${t.amber} rounded"></span><span class="text-xs ${t.textMuted}">Lavoro</span></div>
+                    <div class="flex items-center gap-1"><span class="w-4 h-4 ${t.blue} rounded"></span><span class="text-xs ${t.textMuted}">Smonto</span></div>
+                    <div class="flex items-center gap-1"><span class="w-4 h-4 ${t.green} rounded"></span><span class="text-xs ${t.textMuted}">Riposo</span></div>
+                  </div>
+                  <div class="flex justify-center mt-2"><div class="flex items-center gap-1"><span class="w-4 h-4 rounded ring-2 ${t.ring} ${state.darkMode ? 'bg-slate-600' : 'bg-gray-200'}"></span><span class="text-xs ${t.textMuted}">Oggi</span></div></div>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      } else {
+        const r = state.result;
+        document.getElementById('app').innerHTML = `
+          <div class="min-h-screen ${t.bg} p-6 flex items-center justify-center transition-colors duration-300">
+            <div class="w-full max-w-md relative">
+              <button onclick="toggleTheme()" class="absolute top-4 right-4 p-2 rounded-full transition-all ${state.darkMode ? 'bg-slate-700 text-yellow-400' : 'bg-white/20 text-white'}">${state.darkMode ? '☀️' : '🌙'}</button>
+              <div class="${t.card} rounded-2xl shadow-2xl overflow-hidden">
+                <div class="bg-gradient-to-r from-indigo-600 to-purple-600 p-6">
+                  <h1 class="text-2xl font-bold text-white text-center">Calcolatore Turni</h1>
+                  <p class="text-indigo-200 text-center text-sm mt-1">6 lavoro + 1 smonto + 1 riposo</p>
+                </div>
+                <div class="p-6 space-y-5">
+                  <div>
+                    <label class="block text-sm font-medium ${t.text} mb-2">📅 Data inizio primo ciclo</label>
+                    <input type="date" id="startDate" value="${state.startDate}" onchange="setStart(this.value)" class="w-full px-4 py-3 border-2 rounded-xl focus:border-indigo-500 transition-all ${t.input}">
+                    <p class="text-xs ${t.textMuted} mt-1">Il primo giorno di lavoro ${state.startDate ? '✓ Salvato' : ''}</p>
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium ${t.text} mb-2">🔍 Data da verificare</label>
+                    <input type="date" id="checkDate" value="${state.checkDate}" onchange="setCheck(this.value)" class="w-full px-4 py-3 border-2 rounded-xl focus:border-indigo-500 transition-all ${t.input}">
+                  </div>
+                  <button onclick="calculate()" class="w-full py-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white font-semibold rounded-xl hover:from-indigo-700 hover:to-purple-700 disabled:opacity-50 transition-all shadow-lg hover:shadow-xl transform hover:scale-[1.02] active:scale-[0.98]">Calcola</button>
+                  <button onclick="switchView(true)" class="w-full py-3 font-medium rounded-xl transition-all flex items-center justify-center gap-2 ${t.btnSec}">📆 Cerca per calendario</button>
+                  ${r && !r.error ? `<div class="p-5 rounded-xl border-2 animate-fadeIn ${getStatusColor(r.status)}">
+                    <div class="text-center">
+                      <span class="text-4xl">${getEmoji(r.status)}</span>
+                      <p class="text-lg font-bold mt-2 capitalize">${r.status}</p>
+                      <p class="text-sm opacity-75">${formatDate(r.checkDate)}</p>
+                      ${r.workDay ? `<p class="text-sm mt-2 font-medium">Giorno ${r.workDay} di 6</p>` : ''}
+                    </div>
+                    ${r.nextRestDate ? `<div class="mt-4 pt-4 border-t border-current border-opacity-20 text-center"><span class="font-semibold">Prossimo riposo:</span><br><span class="text-lg">${formatDate(r.nextRestDate)}</span><br><span class="text-sm opacity-75">(tra ${r.daysUntilRest} giorni)</span></div>` : ''}
+                  </div>` : ''}
+                  ${r?.error ? `<div class="p-4 bg-red-100 border-2 border-red-300 rounded-xl text-red-700 text-center">${r.error}</div>` : ''}
+                  ${state.startDate && nextRests.length ? `<div class="${t.legend} rounded-xl p-4"><p class="font-semibold mb-3 ${t.text}">🏖️ Prossimi riposi:</p><div class="grid grid-cols-2 gap-2">${nextRests.map(d => `<div class="px-3 py-2 rounded-lg text-center text-sm font-medium ${t.restBox}">${formatDateShort(d)}</div>`).join('')}</div></div>` : ''}
+                  <div class="${t.legend} rounded-xl p-4 text-xs ${t.textMuted}">
+                    <p class="font-semibold mb-2">Come funziona:</p>
+                    <div class="flex items-center gap-2 mb-1"><span class="w-3 h-3 ${t.amber} rounded-full"></span><span>Giorni 1-6: Lavoro</span></div>
+                    <div class="flex items-center gap-2 mb-1"><span class="w-3 h-3 ${t.blue} rounded-full"></span><span>Giorno 7: Smonto</span></div>
+                    <div class="flex items-center gap-2"><span class="w-3 h-3 ${t.green} rounded-full"></span><span>Giorno 8: Riposo</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>`;
+      }
+    };
+
+    const setStart = (v) => { state.startDate = v; localStorage.setItem('shiftCalcStartDate', v); render(); };
+    const setCheck = (v) => { state.checkDate = v; render(); };
+    const toggleTheme = () => { state.darkMode = !state.darkMode; localStorage.setItem('shiftCalcDarkMode', state.darkMode); render(); };
+    const switchView = (toCalendar) => { if (toCalendar && state.checkDate) { const d = new Date(state.checkDate); state.currentMonth = new Date(d.getFullYear(), d.getMonth(), 1); } state.showCalendar = toCalendar; render(); };
+    const changeMonth = (delta) => { state.currentMonth = new Date(state.currentMonth.getFullYear(), state.currentMonth.getMonth() + delta, 1); render(); };
+
+    render();
+  </script>
+</body>
+</html>
